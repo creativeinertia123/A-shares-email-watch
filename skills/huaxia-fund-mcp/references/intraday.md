@@ -12,3 +12,7 @@ turnover and net inflow).
   capability is the main reason to use it over alternatives.
 - Combine with the correlation matrix for a same-session overlap check.
 - Backtest/daily-return tools serve daily granularity regardless.
+- Live snapshot is not the only intraday route: `data_cli_external` index quote
+  with `freq: "minute"` returns 1-minute bars, but one `trade_date` and at most
+  a 60-minute window per call. See `references/history.md` for the depth
+  limits and the 4-calls-per-day window split.

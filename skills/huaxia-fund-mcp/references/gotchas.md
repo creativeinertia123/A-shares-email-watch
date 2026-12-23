@@ -10,3 +10,9 @@
 4. Backtest payloads are large; scope date ranges.
 5. Research corpus lags paid terminals; fine for context, not for same-day.
 6. Newly launched service; expect schema drift. Re-run tools/list each session.
+7. Minute bars: one `trade_date` per call and a 60-minute window ceiling — a
+   09:30→10:31 span is rejected. Full day = 4 calls (242 bars).
+8. Minute history is short and family-dependent: broad indices from 2026-04-07,
+   SW L1 from 2025-09-19. Earlier dates return an error (`数据查询失败`) for
+   SW L1 and an empty list for broad indices — not a transient failure.
+9. Minute series can have gaps inside the covered range; verify bar counts.

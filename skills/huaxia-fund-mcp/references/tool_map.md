@@ -25,6 +25,12 @@ create temp portfolio -> query report period -> daily return curve ->
 
 Entities: index, fund, stock, REITs. REITs alone has 13 sub-commands:
 
+Index quote is the history workhorse: `freq` covers minute through yearly,
+daily reaches back to inception, minute is 1-minute bars in ≤60-minute windows.
+See `references/history.md`.
+
+REITs detail:
+
 - full-market list (103 listed as of 2026-12-22, 11 asset classes:
   产业园 21, 高速公路 15, 能源 13, 仓储物流 12, 消费 12, 租赁住房 11,
   商业 11, 水利 2, 生态环保 2, 数据中心 2, 供热 2)

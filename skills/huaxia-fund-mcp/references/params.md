@@ -39,3 +39,13 @@ are what the field test (2026-12-22) actually exercised.
 - research search: keyword + optional time window (tested: mid-Dec 2026
   compute-power reports retrievable by date)
 - read tool returns full-text abstract
+
+## Historical bars (data_cli_external, entity=index, action=quote)
+- `index_codes`: list of codes (000001.SH, 000300.SH, 801010.SI …)
+- `freq`: `minute / daily / weekly / monthly / quarterly / semi_annual / yearly`
+- daily: `start_dt` / `end_dt` as `YYYY-MM-DD`, `limit` default 1000 per code,
+  `limit: 0` for the full range
+- minute: `trade_date` as `YYYY-MM-DD` (one per call), `start_time` / `end_time`
+  as `HH:MM` spanning 60 minutes or less
+- full parameter docs: `data_cli_external` `_admin help` with
+  `params: {"entity": "index", "action": "quote"}`

@@ -10,8 +10,8 @@ metadata:
   endpoint: https://mcp.chinaamc.com/mcp
   transport: streamable HTTP (MCP)
   auth: none (no API key, no login on public endpoint)
-  cost: free, no published call cap (as of 2026-12-22)
-  verified: 2026-12-22 via field test (etfgo v4.0.2)
+  cost: free, no published call cap (as of 2026-12-23)
+  verified: 2026-12-23 (history depth + minute-bar limits re-probed)
 ---
 
 # ChinaAMC MCP Skill (华夏基金 MCP)
@@ -68,6 +68,9 @@ schemas may drift; ALWAYS run `tools/list` after connecting and reconcile agains
    operating risk, P/NAV premium/discount, updated to the prior trading day.
 8. **Docs** — broker research (通联), fund announcements, ChinaAMC investor-ed
    corpus: search + read full-text abstract.
+9. **Historical bars** — `data_cli_external` index quote serves daily back to
+   inception and 1-minute bars (60-minute windows, 4 calls per day). Depth and
+   per-family start dates in `references/history.md`.
 
 ## Golden paths
 
@@ -90,6 +93,10 @@ schemas may drift; ALWAYS run `tools/list` after connecting and reconcile agains
 3. **Batch valuation compare caps at 5 indices.** A 6th is silently dropped:
    no error, empty data. Chunk requests at 5.
 4. Backtest tools return very large payloads; paginate or scope dates.
+5. **Minute bars cap at a 60-minute window per call** and one `trade_date` per
+   call — 4 calls for a full session. Minute history starts 2026-04-07 for
+   broad indices, 2025-09-19 for SW L1; before that SW errors (`数据查询失败`)
+   while broad indices return an empty list. See `references/history.md`.
 
 ## Compliance
 
@@ -104,4 +111,5 @@ single-security buy/sell recommendations from this data.
 - `references/usage.md` — client setup + worked flows
 - `references/data_dictionary.md` — field-level dictionary incl. valuation percentile semantics
 - `references/intraday.md` — intraday quote behaviour, trading-hours notes
+- `references/history.md` — daily/minute history depth, window limits, earliest bars
 - `references/gotchas.md` — known bugs and workarounds

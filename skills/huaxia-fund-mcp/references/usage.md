@@ -41,3 +41,8 @@ See `references/intraday.md`.
 Flow 5 — research backdrop:
 doc_search keyword + date window -> read abstracts. Good for industry context,
 not same-day terminal replacement.
+
+Flow 6 — history pull (data_cli_external, entity=index, action=quote):
+daily: `freq=daily`, `start_dt`/`end_dt`, `limit=0` for the full range.
+minute: `freq=minute`, one `trade_date`, `start_time`/`end_time` ≤60 minutes
+(4 calls for a full day). Depth and start dates in `references/history.md`.
