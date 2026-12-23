@@ -17,7 +17,8 @@
 - `lookbacks`：Barra 风险模型窗口，默认 `[14, 21, 62, 128, 252]`，看板 chip 与邮件章节按此生成。
 - `query.offsets`：行情矩阵的交易日偏移，`0` 为 T。
 - `http.host` / `http.port`：看板监听地址，默认 `127.0.0.1:8770`。
-- `huaxia_mcp`：`url`（`https://mcp.chinaamc.com/mcp`）、`timeout`、`budget_sec`、`history_days`、`industry_quotes`、`indices`。
+- `huaxia_mcp`：`url`（`https://mcp.chinaamc.com/mcp`）、`timeout`、`budget_sec`、`history_days`、`universe`、`industry_quotes`、`indices`。
+- `huaxia_mcp.universe`：Barra 模型的截面行业口径，默认 `sw_l2`（申万二级 124 个行业）；`sw_l1` 切回 31 个一级行业。行情矩阵、涨跌榜与盘中行业表固定用申万一级。
 - Barra 模型依赖 `~/.agents/skills/skill-risk-model/scripts`（`skill-risk-model` 技能）；缺失时风险模型标记不可用，报告其余部分照常生成。
 
 ## 运行
@@ -40,16 +41,17 @@ powershell -ExecutionPolicy Bypass -File install_tasks.ps1   # 注册或刷新 4
 ## 开发
 
 - 模块：
-  - `chinaamc.py` — 华夏基金 MCP 客户端：`fetch_history()` 拉取申万 31 个一级行业指数日线，`fetch_intraday()` 拉取宽基指数与行业中观实时/分钟线。
-  - `barra.py` — 面板构造 `build_panels()`、风格/行业链因子暴露、截面 WLS、EWMA 因子协方差与特异方差、Euler 风险归因 `build_risk_model()`；因子释义在 `FACTOR_NOTES` / `FACTOR_LABEL_EN`。
-  - `dashboard.py` — 快照、文本/HTML 报告、静态图表、SMTP 发信与 slot 调度：`build_snapshot()` → `build_risk_model()` → `render_text()` / `render_html()` → `send_email()`。
-  - `ui.py` — 服务端渲染看板（深色主题 + 本地 Plotly）：KPI、行业涨跌前/后 10、盘中、Barra（lookback chip 切换 3 图 + 因子表）、行业矩阵 tab。
+  - `chinaamc.py` — 华夏基金 MCP 客户端：`fetch_history()` 拉取申万一级 + 模型行业口径（默认二级 124 个）日线，`fetch_intraday()` 拉取宽基指数、一级行业分钟线（`industries`）与模型行业最新报价 bar（`model_industries`）。
+  - `barra.py` — 面板构造 `build_panels()`、风格/行业链因子暴露、截面 WLS、EWMA 因子协方差与特异方差、Euler 风险归因 `build_risk_model()`、盘中归因 `_flash_attribution()`（用 `_trim_incomplete()` 去掉当日未收盘的估值未发布 bar）；因子释义在 `FACTOR_NOTES` / `FACTOR_LABEL_EN`。
+  - `dashboard.py` — 快照、文本/HTML 报告、静态图表、SMTP 发信与 slot 调度：`build_snapshot()` → `build_risk_model()` → `render_text()` / `render_html()` → `send_email()`；盘中归因入口 `flash_payload()` / `flash_summary_line()` / `flash_factor_rows()`。
+  - `ui.py` — 服务端渲染看板（深色主题 + 本地 Plotly）：KPI、行业涨跌前/后 10、盘中、盘中因子归因、Barra（lookback chip 切换 3 图 + 因子表）、行业矩阵 tab。
   - `service.py` — HTTP 服务 + 调度线程，调用 `dashboard.py` 共用逻辑。
   - `skills/huaxia-fund-mcp/` — 华夏基金 MCP 技能文档与字段/参数参考。
-- 邮件结构（顺序固定）：Top 10 / Bottom 10 → INTRADAY → SW INDUSTRY INTRADAY → BARRA 各 lookback（3 图 + 因子表，HTML 顶部有锚点链接）→ CUMULATIVE RETURN → SW L1 INDEX CLOSE → NORMALISED → FACTOR NOTES。
+- 邮件结构（顺序固定）：Top 10 / Bottom 10 → INTRADAY → SW INDUSTRY INTRADAY → FLASH ATTRIBUTION（模型行业最新 bar 对上一收盘暴露矩阵的一次截面 WLS：因子 exposure / 当日因子收益 / 贡献 / 占当日涨跌比例 + 特异残差 + 合计）→ BARRA 各 lookback（3 图 + 因子表，HTML 顶部有锚点链接）→ CUMULATIVE RETURN → SW L1 INDEX CLOSE → NORMALISED → FACTOR NOTES。
 - 图片：`build_report()` 为每个 lookback 生成 `style` / `industry` / `vol` 三张 PNG，用 `multipart/related` + `Content-ID: <barra_<lb>_<kind>>` 内嵌；邮件正文用 `cid:barra_<lb>_<kind>` 引用。
 - 常见改动：
   - 增减 lookback：改 `config.json` 的 `lookbacks`，无需改代码。
+  - 切换模型行业口径：改 `config.json` 的 `huaxia_mcp.universe`（`sw_l2` / `sw_l1`）。
   - 增减发信时刻：改 `config.json` 的 `schedule.email_times`，重跑 `install_tasks.ps1` 并重启服务。
   - 新增因子或改释义：在 `barra.py` 中调整暴露/因子表与 `FACTOR_NOTES`。
   - 改邮件版式：`dashboard.py` 的 `render_text()` / `movers_html` / `barra_html` / `barra_notes_html`；看板版式在 `ui.py`。

@@ -158,6 +158,23 @@ def _intraday_card(snap):
     return "".join(parts)
 
 
+def _flash_card(snap):
+    risk = snap.get("risk") or {}
+    fl = risk.get("flash") or {}
+    if not fl or fl.get("error"):
+        reason = fl.get("error") or "no intraday quote bar"
+        return (
+            "<div class='card'><div class='card-head'><h2>盘中因子归因</h2></div>"
+            f"<div class='err'>不可用：{escape(str(reason))}</div></div>"
+        )
+    lines = core.flash_summary_line(risk).splitlines()
+    h, r, a = core.flash_factor_rows(risk)
+    if not r:
+        return ""
+    detail = lines[1] if len(lines) > 1 else ""
+    return _table_card("盘中因子归因", f"{lines[0]} · {detail}", h, r, a)
+
+
 def _kpis(snap):
     rf = core.returns_frame(snap)
     day = rf[0].dropna().sort_values(ascending=False)
@@ -207,7 +224,8 @@ def _barra_card(snap):
         "<div class='card' id='barra-card'>"
         "<div class='card-head'><h2>Barra 风险模型</h2>"
         "<div class='chips' id='lb-chips'>" + chips + "</div></div>"
-        f"<div class='faint' style='margin:-8px 0 16px'>申万一级行业指数 · {risk.get('symbols')} 个资产 · "
+        f"<div class='faint' style='margin:-8px 0 16px'>{escape(str(risk.get('universe_label') or 'SW L1'))} · "
+        f"{risk.get('symbols')} 个行业 · "
         f"{len(risk.get('factors') or [])} 因子 · 截面 WLS / EWMA · 回归期数 {risk.get('periods')}</div>"
         "<div class='barra-stats'>"
         "<div class='barra-stat'><div class='label'>市值加权组合年化波动</div><div class='value' id='b-vol'>-</div></div>"
@@ -383,6 +401,7 @@ def render(snap, state):
         _kpis(snap),
         _movers_card(snap),
         _intraday_card(snap) if intraday_ok else "",
+        _flash_card(snap),
         _barra_card(snap),
         _matrix_card(snap),
         f"<footer><span>ChinaAMC MCP · MySQL 已移除</span><span>更新于 {snap['generated']}</span></footer>",

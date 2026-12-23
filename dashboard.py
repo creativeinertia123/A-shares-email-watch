@@ -116,13 +116,36 @@ def _fmt_date(ymd) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:8]}" if len(s) == 8 else s
 
 
+def flash_payload(intraday: dict) -> dict | None:
+    """Model-universe quote-bar returns (fraction) for the flash attribution."""
+    intr = intraday or {}
+    rows = intr.get("model_industries") or []
+    returns = {}
+    for q in rows:
+        pct = q.get("pct_chg")
+        if pct is None or not q.get("code"):
+            continue
+        returns[q["code"]] = float(pct) / 100.0
+    if not returns:
+        return None
+    trade_date = next((str(q.get("trade_date") or "") for q in rows if q.get("trade_date")), "")
+    minute_based = any(q.get("basis") == "intraday" for q in rows)
+    return {
+        "date": _fmt_date(trade_date),
+        "time": next((q.get("time") for q in rows if q.get("time")), "") if minute_based else "",
+        "basis": "intraday" if minute_based else "daily quote bar",
+        "returns": returns,
+    }
+
+
 def build_snapshot(cfg: dict) -> dict:
     offsets = [int(o) for o in cfg["query"]["offsets"]]
     hist = fetch_history(cfg)
     rows = hist.get("rows") or []
     if not rows:
         raise RuntimeError(f"ChinaAMC MCP history unavailable: {hist.get('error') or 'no rows'}")
-    panels = barra.build_panels(rows)
+    display_rows = [r for r in rows if str(r.get("index_code") or "") in SW_INDEX_CODES]
+    panels = barra.build_panels(display_rows, "sw_l1")
     close = panels["close"]
     dates_all = [int(d.strftime("%Y%m%d")) for d in close.index][::-1]  # newest first: offset 0 = T
     missing = [o for o in offsets if o >= len(dates_all)]
@@ -138,11 +161,17 @@ def build_snapshot(cfg: dict) -> dict:
     matrix["mcap"] = (last_cap / 1e8).reindex(matrix.index)
     matrix = matrix.sort_values(by=dates[0], ascending=False, na_position="last")
 
+    intraday = fetch_intraday(cfg)
+    universe = (cfg.get("huaxia_mcp") or {}).get("universe") or "sw_l2"
     try:
-        risk = barra.build_risk_model(rows, cfg.get("lookbacks") or [14, 21, 62, 128, 252])
+        risk = barra.build_risk_model(
+            rows,
+            cfg.get("lookbacks") or [14, 21, 62, 128, 252],
+            universe=universe,
+            flash=flash_payload(intraday),
+        )
     except Exception as exc:
         risk = {"error": f"{type(exc).__name__}: {exc}", "lookbacks": {}, "factors": []}
-    intraday = fetch_intraday(cfg)
     if hist.get("partial_error") and not intraday.get("partial_error"):
         intraday = {**intraday, "partial_error": hist["partial_error"]}
 
@@ -359,6 +388,78 @@ def intraday_text(snap) -> list:
     return out
 
 
+def _universe_label(risk) -> str:
+    return risk.get("universe_label") or "SW L1"
+
+
+def _signed_pct(value, nd=2) -> str:
+    return "-" if value is None else f"{value * 100:+.{nd}f}%"
+
+
+def flash_summary_line(risk) -> str:
+    fl = risk.get("flash") or {}
+    if not fl or fl.get("error"):
+        return f"FLASH ATTRIBUTION · unavailable ({fl.get('error') or 'no intraday quote bar'})"
+    label = _universe_label(risk)
+    stamp = " · ".join(
+        x for x in [str(fl.get("date") or ""), str(fl.get("time") or ""), str(fl.get("basis") or "")] if x
+    )
+    return (
+        f"FLASH ATTRIBUTION · {stamp} · {fl.get('industries')} {label} industries · "
+        f"exposures as of {fl.get('asof')}\n"
+        f"Cap-weighted industry return {_signed_pct(fl.get('total_return'))} · "
+        f"factor {_signed_pct(fl.get('factor_total'))} · specific {_signed_pct(fl.get('specific_return'))}"
+    )
+
+
+def flash_factor_rows(risk):
+    fl = risk.get("flash") or {}
+    headers = ["Factor", "Exposure", "Bar", "Contribution", "% of move"]
+    aligns = ["left", "right", "right", "right", "right"]
+    if not fl or fl.get("error") or not fl.get("factor_return"):
+        return headers, [], aligns
+    labels = risk.get("factor_label_en") or {}
+    order = sorted(
+        fl["factor_return"],
+        key=lambda f: -abs(fl["contribution"].get(f) or 0),
+    )
+
+    def pct(v):
+        return "-" if v is None else f"{v * 100:+.2f}%"
+
+    def share(v):
+        return "-" if v is None else f"{v * 100:+.1f}%"
+
+    rows = []
+    for fac in order:
+        exp = (fl.get("exposure") or {}).get(fac)
+        rows.append([
+            f"{labels.get(fac, fac)} ({fac})",
+            "-" if exp is None else f"{exp:+.3f}",
+            pct(fl["factor_return"].get(fac)),
+            pct(fl["contribution"].get(fac)),
+            share((fl.get("share") or {}).get(fac)),
+        ])
+    rows.append(["Specific (residual)", "-", "-", pct(fl.get("specific_return")), share(fl.get("specific_share"))])
+    rows.append(["Total", "-", "-", pct(fl.get("total_return")), "-" if fl.get("total_return") is None else "+100.0%"])
+    return headers, rows, aligns
+
+
+def flash_text(snap) -> list:
+    risk = snap.get("risk") or {}
+    out = ["", flash_summary_line(risk)]
+    if not (risk.get("flash") or {}).get("error"):
+        h, r, a = flash_factor_rows(risk)
+        if r:
+            out += ["", _render(h, r, a)]
+        out += [
+            "",
+            "Flash = one cross-sectional WLS of the latest quote-bar industry returns on the prior-close exposure matrix; "
+            "Contribution = exposure x factor return; % of move = contribution / cap-weighted industry return.",
+        ]
+    return out
+
+
 def barra_summary_line(risk, lb: str) -> str:
     m = (risk.get("lookbacks") or {}).get(str(lb)) or {}
     if not m:
@@ -367,7 +468,7 @@ def barra_summary_line(risk, lb: str) -> str:
     fac = m.get("pct_factor_risk")
     spec = m.get("pct_specific_risk")
     return (
-        f"BARRA RISK MODEL · {lb}d · {risk.get('symbols')} SW L1 indices · "
+        f"BARRA RISK MODEL · {lb}d · {risk.get('symbols')} {_universe_label(risk)} industries · "
         f"{len(risk.get('factors') or [])} factors · {risk.get('periods')} periods\n"
         f"Cap-weighted portfolio annualised vol {total * 100:.2f}% · "
         f"factor {fac * 100:.1f}% · specific {spec * 100:.1f}%"
@@ -454,9 +555,11 @@ def render_text(snap) -> str:
     ih, irr, ia = index_rows(snap)
     width = _name_col_width(snap)
     cell_w = width + 13
+    risk = snap.get("risk") or {}
+    model_note = f" · Barra {risk.get('symbols')} {_universe_label(risk)} industries" if risk.get("symbols") else ""
     parts = [
         REPORT_TITLE,
-        f"T={snap['t']} · {snap['industries']} SW L1 sectors · source {snap['source']}",
+        f"T={snap['t']} · {snap['industries']} SW L1 sectors · source {snap['source']}{model_note}",
         f"{snap['generated']} CST",
         "",
         "TOP 10 / BOTTOM 10",
@@ -473,6 +576,7 @@ def render_text(snap) -> str:
             right = _mover_cell(i + 1, bottom[i][0], bottom[i][1], width)
             parts.append(f"{'':8}{left}    {right}")
     parts += intraday_text(snap)
+    parts += flash_text(snap)
     parts += barra_text(snap)
     parts += [
         "",
@@ -567,6 +671,33 @@ def intraday_html(snap) -> str:
     return "\n  ".join(parts)
 
 
+def flash_html(snap) -> str:
+    risk = snap.get("risk") or {}
+    fl = risk.get("flash") or {}
+    h = "font:600 14px/1.4 'Microsoft YaHei',sans-serif;color:#0f172a;margin:22px 0 8px"
+    if not fl or fl.get("error"):
+        reason = fl.get("error") or "no intraday quote bar"
+        return f'<div style="{h}">Flash attribution · unavailable ({escape(str(reason))})</div>'
+    lines = flash_summary_line(risk).splitlines()
+    parts = [f'<div style="{h}">{escape(lines[0])}</div>']
+    if len(lines) > 1:
+        parts.append(
+            '<div style="font:13px/1.6 \'Microsoft YaHei\',sans-serif;color:#334155;margin:0 0 8px">'
+            f'{escape(lines[1])}</div>'
+        )
+    headers, rows, aligns = flash_factor_rows(risk)
+    if rows:
+        parts.append(_html_table(headers, rows, aligns))
+    parts.append(
+        '<div style="font:12px/1.6 \'Microsoft YaHei\',sans-serif;color:#64748b;margin-top:8px">'
+        'Flash = one cross-sectional WLS of the latest quote-bar industry returns on the prior-close exposure matrix. '
+        'Contribution = exposure &times; factor return; % of move = contribution &divide; cap-weighted industry return; '
+        'Specific is the residual (unexplained) part.'
+        '</div>'
+    )
+    return "\n  ".join(parts)
+
+
 _STYLE_COLORS = ["#2E63FF", "#8E95A2", "#E5484D", "#12A594", "#B4823A", "#7C65FF", "#4C8C8A"]
 _INDUSTRY_COLORS = ["#2E63FF", "#B4823A", "#12A594", "#7C65FF", "#E5484D", "#8E95A2"]
 
@@ -643,7 +774,7 @@ def barra_html(snap) -> str:
     parts = [
         f'<div style="{h}">Barra risk model · lookback: {nav}</div>',
         '<div style="font:12px/1.6 \'Microsoft YaHei\',sans-serif;color:#64748b;margin:0 0 8px">'
-        f'{risk.get("symbols")} SW L1 indices · {len(risk.get("factors") or [])} factors · '
+        f'{risk.get("symbols")} {_universe_label(risk)} industries · {len(risk.get("factors") or [])} factors · '
         f'{risk.get("periods")} regression periods · cap-weighted portfolio</div>',
     ]
     for lb in lookbacks:
@@ -712,15 +843,21 @@ def render_html(snap) -> str:
     ph, pr, pa = price_rows(snap)
     ih, irr, ia = index_rows(snap)
     h = "font:600 14px/1.4 'Microsoft YaHei',sans-serif;color:#0f172a;margin:22px 0 8px"
+    risk = snap.get("risk") or {}
+    model_note = (
+        f" &nbsp;·&nbsp; Barra {risk.get('symbols')} {_universe_label(risk)} industries"
+        if risk.get("symbols") else ""
+    )
     return f"""<html><body style="margin:0;padding:24px;background:#ffffff">
 <div style="max-width:980px;margin:0 auto">
   <div style="font:600 18px/1.4 'Microsoft YaHei',sans-serif;color:#0f172a">{REPORT_TITLE}</div>
   <div style="font:12px/1.6 'Microsoft YaHei',sans-serif;color:#64748b;margin-top:4px">
-    T={snap['t']} &nbsp;·&nbsp; {snap['industries']} SW L1 sectors &nbsp;·&nbsp; source {snap['source']} &nbsp;·&nbsp; {snap['generated']} CST
+    T={snap['t']} &nbsp;·&nbsp; {snap['industries']} SW L1 sectors &nbsp;·&nbsp; source {snap['source']}{model_note} &nbsp;·&nbsp; {snap['generated']} CST
   </div>
   <div style="{h.replace('margin:22px 0 8px', 'margin:20px 0 8px')}">Top 10 / Bottom 10</div>
   {movers_html(snap)}
   {intraday_html(snap)}
+  {flash_html(snap)}
   {barra_html(snap)}
   <div style="{h}">Cumulative return · each base date → T</div>
   {_html_table(rh, rr, ra)}

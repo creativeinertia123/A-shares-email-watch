@@ -56,6 +56,7 @@
     "timeout": 15,
     "budget_sec": 30,
     "history_days": 780,
+    "universe": "sw_l2",
     "industry_quotes": true,
     "indices": [
       {
