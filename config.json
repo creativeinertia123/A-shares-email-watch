@@ -1,0 +1,91 @@
+{
+  "smtp": {
+    "host": "smtp.163.com",
+    "port": 465,
+    "ssl": true,
+    "user": "YOUR_EMAIL@163.com",
+    "password": "YOUR_SMTP_AUTH_CODE",
+    "from": "YOUR_EMAIL@163.com",
+    "to": [
+      "YOUR_EMAIL@163.com"
+    ]
+  },
+  "imap": {
+    "host": "imap.163.com",
+    "port": 993,
+    "ssl": true,
+    "user": "YOUR_EMAIL@163.com",
+    "password": "YOUR_SMTP_AUTH_CODE"
+  },
+  "schedule": {
+    "email_times": [
+      "08:00",
+      "10:00",
+      "12:00",
+      "14:00",
+      "16:00"
+    ],
+    "window_end": "17:00",
+    "timezone": "Asia/Shanghai"
+  },
+  "http": {
+    "host": "127.0.0.1",
+    "port": 8770
+  },
+  "query": {
+    "offsets": [
+      0,
+      1,
+      7,
+      14,
+      28,
+      56,
+      128
+    ]
+  },
+  "lookbacks": [
+    14,
+    21,
+    62,
+    128,
+    252
+  ],
+  "huaxia_mcp": {
+    "enabled": true,
+    "url": "https://mcp.chinaamc.com/mcp",
+    "timeout": 15,
+    "budget_sec": 30,
+    "history_days": 780,
+    "industry_quotes": true,
+    "indices": [
+      {
+        "code": "000001.SH",
+        "label": "Shanghai Composite (上证指数)"
+      },
+      {
+        "code": "399001.SZ",
+        "label": "Shenzhen Component (深证成指)"
+      },
+      {
+        "code": "000300.SH",
+        "label": "CSI 300 (沪深300)"
+      },
+      {
+        "code": "000905.SH",
+        "label": "CSI 500 (中证500)"
+      },
+      {
+        "code": "000852.SH",
+        "label": "CSI 1000 (中证1000)"
+      },
+      {
+        "code": "399006.SZ",
+        "label": "ChiNext (创业板指)"
+      },
+      {
+        "code": "000688.SH",
+        "label": "STAR 50 (科创50)"
+      }
+    ]
+  }
+}
